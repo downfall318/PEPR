@@ -1,0 +1,188 @@
+desc:PiPeR - Tracked C Bend AM
+tags:instrument percussion
+in_pin:none
+out_pin:Left
+out_pin:Right
+slider1:16<1,24,0.01>Wheel range (semitones)
+slider2:36<0,127,1>Root MIDI note
+slider3:12<-36,18,0.1>Output gain (dB)
+slider4:0<0,1,1{No,Yes}>Reload bank
+slider5:0<0,1,1{Manual,Full detected range}>Wheel mapping
+slider6:/PiPeR:PiPeR-C.txt:Response bank
+
+slider7:1<0,1,1{Fixed (A),Follow pitch (B)}>Upper resonances below root
+slider8:0<0,100,1>Attack reduction (%)
+slider9:2<0,10,0.1>Bend smoothing (ms per stage)
+slider10:100<0,100,1>Attack pitch follow (%)
+
+slider11:100<0,100,1>Bend amplitude modulation (%)
+
+@init
+speed_k=1-exp(-1/(0.006*srate));
+damping_k=1-exp(-1/(0.040*srate));
+wheel=32; cc7=48; queue=64; curves=65536; audio_base=curves+120005;
+memset(cc7,1,16);
+cc7_k=1-exp(-1000/(2*srate));
+// Ten-lobe Lanczos kernel after the bank, with a guard sample.
+kernel=audio_base+384000;
+kernel[0]=1;
+ki=1;
+loop(10240,
+  angle=$pi*ki/1024;
+  kernel[ki]=sin(angle)*sin(angle/10)*10/(angle*angle);
+  ki+=1;
+);
+kernel[10241]=0;
+
+// Only the first 320 ms of the impact plane contains audio.
+// Widen the filter when reading faster to suppress folded high frequencies.
+function read_impact(cursor,stride) local(width,j,last,scale,u,n,weight,total) (
+  width=max(1,min(16,stride));
+  scale=1024/width;
+  j=max(0,ceil(cursor-10*width));
+  last=min(15359,floor(cursor+10*width));
+  total=0;
+  loop(max(0,last-j+1),
+    u=min(10240,abs(cursor-j)*scale);
+    n=floor(u);
+    weight=kernel[n]+(u-n)*(kernel[n+1]-kernel[n]);
+    total+=audio_base[j]*weight;
+    j+=1;
+  );
+  total/width;
+);
+function load_bank() local(h) (
+  active=ready=0;
+  memset(wheel,0,16);
+  selected_bank=slider6;
+  h=file_open(slider6);
+  h>=0 ? (
+    ready=file_mem(h,0,6)==6;
+    root_hz=0[2]; edge=0[3];
+    ready=ready && 0[0]==93003 && 0[1]==48000 && root_hz>=55 && root_hz<=160 && edge>0 && edge<48;
+    ready ? ready=file_mem(h,curves,120005)==120005;
+    ready ? ready=file_mem(h,audio_base,384000)==384000;
+    file_close(h);
+  );
+);
+// Five parameters at each 0.001-semitone position.
+function lookup(k) (
+  row[k]+blend*(row[k+5]-row[k]);
+);
+function sample_at(base) (
+  base[i]+frac*(base[i+1]-base[i]);
+);
+// A frequency offset rotates the analytic signal without advancing stroke age.
+function component(base,ph,level_db) (
+  (sample_at(base)*cos(ph)-sample_at(base+48000)*sin(ph))*10^(level_db/20);
+);
+load_bank();
+
+@slider
+(slider6 != selected_bank || (slider4 && !prev)) ? load_bank();
+prev=slider4;
+gain=10^(slider3/20);
+impact_gain=1-slider8/100;
+bend_k=slider9>0 ? 1-exp(-1000/(srate*slider9)) : 1;
+@block
+head=tail=queue; frame=0;
+while(midirecv(offset,msg,d)) (
+  status=msg&240;
+  is_volume=status==176 && (d&127)==7;
+  is_volume || status==224 || status==144 || status==128 ? (
+    is_volume || status==224 || (status==144 && (d>>8)>0) ? (
+      tail<65533 ? (
+        tail[0]=offset; tail[1]=msg; tail[2]=d; tail+=3;
+      );
+    );
+  ) : midisend(offset,msg,d);
+);
+
+@sample
+while(head<tail && head[0]<=frame) (
+  ch=head[1]&15; data=head[2];
+  (head[1]&240)==176 ? (
+    cc7[ch]=((data>>8)&127)/127;
+  ) : (head[1]&240)==224 ? (
+    w=(data&127)+128*(data>>8)-8192;
+    wheel[ch]=w/(w<0 ? 8192 : 8191);
+  ) : (
+    channel=ch; note=data&127; vel=(data>>8)/127;
+    // Start at the current wheel position, without gliding from the last hit.
+    bend_stage=bend=wheel[channel];
+    attack_pos=0;
+    follow=slider10/100;
+    pos=0; phase0=phase1=phase2=0; active=ready;
+  );
+  head+=3;
+);
+frame+=1;
+spl0=spl1=0;
+active ? (
+  // Read after all same-frame messages. Smooth only during an ongoing hit.
+  pos==0 ? attack_level=cc7[channel] :
+    attack_level+=cc7_k*(cc7[channel]-attack_level);
+  // Smooth the wheel before both phase and level lookups.
+  bend_stage+=bend_k*(wheel[channel]-bend_stage);
+  bend+=bend_k*(bend_stage-bend);
+  pitch=note-slider2+(slider5 ? edge : slider1)*bend;
+  hz=root_hz*2^(pitch/12);
+  coord=min(24000,max(0,pitch*1000));
+  slot=min(23999,floor(coord));
+  blend=coord-slot;
+  row=curves+5*slot;
+  i=min(47998,floor(pos)); frac=min(1,pos-i);
+  step_rad=2*$pi/srate;
+  phase0+=(hz-root_hz)*step_rad;
+  // Match the auditioned 187 and 254 Hz offsets at the 92 Hz reference.
+  // Other profiles use the same ratios scaled to their resting pitch.
+  down=slider7 ? min(0,(hz-root_hz)/92) : 0;
+  phase1+=(lookup(1)+187*down)*step_rad;
+  phase2+=(lookup(3)+254*down)*step_rad;
+  // Integrate pitch, so a wheel move never jumps to a different attack age.
+  follow>0 ? (
+    x=0;
+    attack_pos<15520 && pos<21600 ? (
+      stride=(48000/srate)*2^(pitch*follow/12);
+      // Fade stretched tails and extreme reads beyond the filter's range.
+      fade=min(1,(21600-pos)/6240)*max(0,min(1,(16-stride)/2));
+      x=impact_gain*fade*read_impact(attack_pos,stride);
+      attack_pos+=stride;
+    );
+  ) : x=impact_gain*sample_at(audio_base);
+  x*=attack_level;
+  // D-style amplitude retention. Only alter the bass gain during upward
+  // motion. Start each hit at its own pitch, including any held wheel.
+  bass_db=lookup(0)*sample_at(audio_base+48000);
+  pos==0 ? (
+    onset_pitch=prev_pitch=pitch;
+    rise_speed=0;
+    lag_db=0;
+  );
+  rise_speed+=speed_k*((pitch-prev_pitch)*srate-rise_speed);
+  prev_pitch=pitch;
+  rise_st=max(0,pitch-onset_pitch);
+  moving=min(1,max(0,(rise_speed-2)/16));
+  hold=moving*min(1,max(0,(11.7-rise_st)/1.35));
+  // Small bends only remove a fraction of the available damping.
+  depth=min(1,rise_st/4);
+  depth=depth*depth*(3-2*depth);
+  wanted_db=max(0,-bass_db)*depth;
+  // Preserve energy promptly on the way up, release over 40 ms.
+  lag_db+=damping_k*(wanted_db*(1-hold)-lag_db);
+  boost_db=max(0,wanted_db-lag_db);
+  x+=component(audio_base+96000,phase0,bass_db+boost_db*slider11/100);
+  x+=component(audio_base+192000,phase1,lookup(2));
+  x+=component(audio_base+288000,phase2,lookup(4));
+  spl0=spl1=gain*vel*x;
+  pos+=48000/srate;
+  pos>=48000 ? active=0;
+);
+
+@gfx 470 68
+gfx_set(1,1,1);
+ready ? (
+  gfx_printf("Tracked C    %.1f - %.1f Hz    +%.2f st\n",root_hz,root_hz*2^(edge/12),edge);
+  gfx_printf("Upper paths measured through %.1f / %.1f Hz bass\n",0[4],0[5]);
+  active ? gfx_printf("Playing %.1f Hz",hz);
+) : gfx_drawstr("Select a valid Tracked C bank in Data/PiPeR");
