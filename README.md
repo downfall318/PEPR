@@ -1,6 +1,6 @@
 # PEPR
 
-Pitch-Bent Percussion Resynthesizer
+Pitch Expressive Percussion Resynthesizer
 
 A monophonic REAPER JSFX instrument using the cleaned bent stroke. The included instrument uses the Tracked C Bend AM engine. It contains a separately playable impact and three complex audio bands. Each resonance band advances in real time with its own continuous phase offset. No open WAV is needed.
 
