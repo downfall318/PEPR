@@ -7,7 +7,7 @@ A monophonic REAPER JSFX instrument using the cleaned bent stroke. The included 
 ## Play
 
 1. In REAPER choose Options > Show REAPER resource path. Merge the Effects and Data directories into that folder. Keep the subdirectories intact.
-2. Restart REAPER or rescan, then insert **JS: PEPR - Tracked C Bend AM**. Choose TalkingDrumKT.txt under Response bank (the included default). The display should show approximately 159.0 to 168.2 Hz.
+2. Restart REAPER or rescan, then insert **JS: PEPR**. Choose TalkingDrumKT.txt under Response bank (the included default). The display should show approximately 159.0 to 168.2 Hz.
 3. Play MIDI note 36 and send pitch wheel on the same channel. Manual range defaults to ±16 semitones. Full detected range maps full upward travel to the measured bass peak.
 
 ## Controls
