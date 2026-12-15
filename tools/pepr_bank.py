@@ -221,7 +221,7 @@ if __name__ == "__main__":
     from pathlib import Path
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bent")
-    parser.add_argument("output", nargs="?", default="PiPeR-C.txt")
+    parser.add_argument("output", nargs="?", default="PEPR-C.txt")
     parser.add_argument("--seeds", nargs=2, type=float, default=[189, 256],
                         help="Initial upper peak estimates in Hz at a 92 Hz root")
     args = parser.parse_args()

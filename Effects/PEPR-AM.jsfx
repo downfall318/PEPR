@@ -1,4 +1,4 @@
-desc:PiPeR - Tracked C Bend AM
+desc:PEPR - Tracked C Bend AM
 tags:instrument percussion
 in_pin:none
 out_pin:Left
@@ -8,7 +8,7 @@ slider2:36<0,127,1>Root MIDI note
 slider3:12<-36,18,0.1>Output gain (dB)
 slider4:0<0,1,1{No,Yes}>Reload bank
 slider5:0<0,1,1{Manual,Full detected range}>Wheel mapping
-slider6:/PiPeR:PiPeR-C.txt:Response bank
+slider6:/PEPR:TalkingDrumKT.txt:Response bank
 
 slider7:1<0,1,1{Fixed (A),Follow pitch (B)}>Upper resonances below root
 slider8:0<0,100,1>Attack reduction (%)
@@ -185,4 +185,4 @@ ready ? (
   gfx_printf("Tracked C    %.1f - %.1f Hz    +%.2f st\n",root_hz,root_hz*2^(edge/12),edge);
   gfx_printf("Upper paths measured through %.1f / %.1f Hz bass\n",0[4],0[5]);
   active ? gfx_printf("Playing %.1f Hz",hz);
-) : gfx_drawstr("Select a valid Tracked C bank in Data/PiPeR");
+) : gfx_drawstr("Select a valid Tracked C bank in Data/PEPR");
